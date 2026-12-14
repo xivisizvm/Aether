@@ -1,0 +1,16 @@
+﻿.venv/
+venv/
+__pycache__/
+*.py[cod]
+outputs/
+*.wav
+*.mp3
+*.png
+*.jpg
+models/*.pth
+models/*.pt
+models/*.onnx
+models/*.gguf
+data/
+.vscode/
+.idea/
