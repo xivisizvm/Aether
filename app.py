@@ -1,5 +1,6 @@
 ﻿import gradio as gr
 from brain import generate_chat_reply, get_local_models, route_message
+from image_maker import generate_image
 from voice import record_audio, speak_text, transcribe_audio
 from wake_word import listen_for_wake_word
 
@@ -8,7 +9,7 @@ def _process_turn(
     user_message: str,
     history: list[dict],
     selected_model: str,
-    current_image: str | None,
+    current_image,
     speak_reply: bool,
 ):
     if not user_message or not user_message.strip():
@@ -21,14 +22,13 @@ def _process_turn(
         decision = route_message(user_message, selected_model)
 
         if decision.mode == "image":
-            reply = (
-                f"Understood, sir. Image request detected for: '{decision.image_prompt or user_message}'. "
-                "My custom VAE-GAN generator (image_maker.py) will be wired in during Phase 4."
-            )
+            visual_prompt = decision.image_prompt or user_message
+            img_obj = generate_image(visual_prompt)
+            reply = f"Generated a visual for: '{visual_prompt}', sir. (Saved in E:\\Aether\\outputs\\)"
             history.append({"role": "assistant", "content": reply})
             if speak_reply:
                 speak_text(reply)
-            return history, "", current_image
+            return history, "", img_obj
 
         reply = generate_chat_reply(history[:-1], user_message, selected_model)
         history.append({"role": "assistant", "content": reply})
@@ -49,7 +49,7 @@ def respond(
     user_message: str,
     history: list[dict],
     selected_model: str,
-    current_image: str | None,
+    current_image,
     speak_reply: bool,
 ):
     return _process_turn(user_message, history, selected_model, current_image, speak_reply)
@@ -59,7 +59,7 @@ def voice_turn(
     duration_sec: float,
     history: list[dict],
     selected_model: str,
-    current_image: str | None,
+    current_image,
     speak_reply: bool,
 ):
     history = list(history or [])
@@ -89,7 +89,7 @@ def wake_and_talk(
     duration_sec: float,
     history: list[dict],
     selected_model: str,
-    current_image: str | None,
+    current_image,
     speak_reply: bool,
 ):
     history = list(history or [])
@@ -173,8 +173,8 @@ def build_ui():
 
             with gr.Column(scale=2):
                 image_panel = gr.Image(
-                    label="Generated Visuals (Phase 4 VAE-GAN)",
-                    type="filepath",
+                    label="Generated Visuals (VAE-GAN)",
+                    type="pil",
                     height=320,
                 )
 
