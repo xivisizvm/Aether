@@ -1,0 +1,869 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Aether</title>
+<style>
+  html,body{margin:0;height:100%;background:#03070d;overflow:hidden;font-family:Segoe UI,system-ui,sans-serif;color:#7fe9ff}
+  canvas{position:fixed;inset:0;width:100%;height:100%}
+  /* ---- HUD background: circuit traces, nodes and turning rings ---- */
+  #hud{position:fixed;inset:0;width:100%;height:100%;pointer-events:none}
+  #hud path{fill:none;stroke:#2aa6c4;stroke-linejoin:round;stroke-linecap:round}
+  #hud .thick path{stroke-width:3;opacity:.45}
+  #hud .thin path{stroke-width:1.2;opacity:.5}
+  #hud .flow path{stroke-width:3;stroke:#8cf3ff;opacity:.9;stroke-dasharray:6 140;animation:flow 5s linear infinite}
+  #hud .ring{fill:none;stroke:#2aa6c4;stroke-width:1.6;opacity:.7}
+  #hud .dot{fill:#7fe9ff;animation:pulse 3s ease-in-out infinite}
+  #hud .seg{fill:none;stroke:#2aa6c4;stroke-width:12;stroke-dasharray:14 9;opacity:.5}
+  #hud .seg2{fill:none;stroke:#5fd8f2;stroke-width:5;stroke-dasharray:30 12 6 12;opacity:.6}
+  #hud .thinc{fill:none;stroke:#7fe9ff;stroke-width:1.5;opacity:.55}
+  #hud .spin{transform-box:fill-box;transform-origin:center;animation:spin var(--t,30s) linear infinite}
+  #hud .spin.rev{animation-direction:reverse}
+  @keyframes flow{to{stroke-dashoffset:-146}}
+  @keyframes pulse{0%,100%{opacity:.35}50%{opacity:1}}
+  #label{position:fixed;left:0;right:0;bottom:calc(17% + 40px);text-align:center;letter-spacing:.35em;font-size:13px;text-transform:uppercase;opacity:.85}
+  #caption{display:none}
+  #memLive{min-height:18px;font-size:13px;line-height:1.35;color:#7fe9ff;font-style:italic;border-top:1px solid #12404f;padding-top:8px;max-height:30%;overflow-y:auto}
+  #memLive:empty{display:none}
+  #hint{position:fixed;left:0;right:0;bottom:7%;text-align:center;font-size:12px;opacity:.45}
+  /* ---- layout: task panel left, orb centre, memory right, processing bar below ---- */
+  .panel{position:fixed;top:13%;bottom:30%;width:clamp(200px,23vw,320px);box-sizing:border-box;border:1px solid #1e5566;border-radius:10px;background:rgba(6,22,32,.55);display:flex;flex-direction:column;padding:14px 16px;gap:10px;backdrop-filter:blur(2px)}
+  #tasks{left:3%} #memory{right:3%}
+  .panel h2{margin:0;font-size:12px;letter-spacing:.28em;font-weight:600;color:#7fe9ff;display:flex;align-items:center;justify-content:space-between}
+  .panel .sub{font-size:11px;color:#6fb7c8;letter-spacing:.08em}
+  .list{flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:8px;font-size:13px;line-height:1.35;scrollbar-width:thin;scrollbar-color:#1e5566 transparent}
+  .empty{color:#4f8796;font-size:12px}
+  .msg b{display:block;font-size:10px;letter-spacing:.2em;color:#4fc3dc;font-weight:600;text-transform:uppercase}
+  .msg span{color:#bfeefa}
+  .msg.you span{color:#e6fbff}
+  .task{display:flex;gap:10px;align-items:flex-start;color:#bfeefa}
+  .task i{flex:0 0 14px;height:14px;margin-top:2px;border-radius:50%;border:2px solid #3b7d90;box-sizing:border-box}
+  .task.run i{border-color:#7fe9ff;border-top-color:transparent;animation:spin .8s linear infinite}
+  .task.ok i{background:#3fe0a5;border-color:#3fe0a5}
+  .task.bad i{background:#ff6b7a;border-color:#ff6b7a}
+  .task small{display:block;color:#6fb7c8;font-size:11px}
+  #atomBox{position:fixed;left:3%;bottom:15%;display:flex;align-items:center;gap:12px;font-size:12px;letter-spacing:.12em;color:#6fb7c8;text-transform:uppercase}
+  #atom{width:44px;height:44px;opacity:.45;transition:opacity .3s}
+  #atom.busy{opacity:1;animation:spin 1.6s linear infinite;filter:drop-shadow(0 0 6px #5fe3ff)}
+  @keyframes spin{to{transform:rotate(360deg)}}
+  #bar{position:fixed;left:50%;bottom:17%;transform:translateX(-50%);width:clamp(260px,34vw,520px);height:26px;display:flex;gap:5px;align-items:flex-end}
+  #bar i{flex:1;height:100%;border:1px solid #1e5566;border-radius:3px;background:rgba(80,225,255,.05);transition:background .08s,box-shadow .08s}
+  #bar i.on{background:rgba(95,227,255,.85);box-shadow:0 0 8px rgba(95,227,255,.6)}
+  .tabs{display:flex;gap:6px}
+  .tab{font-size:10px;letter-spacing:.18em;text-transform:uppercase;border:1px solid #1e5566;border-radius:99px;padding:3px 9px;cursor:pointer;color:#6fb7c8}
+  .tab.on{background:#0f3a48;color:#bff4ff;border-color:#3b7d90}
+  .person{border:1px solid #12404f;border-radius:8px;padding:8px 10px;display:flex;flex-direction:column;gap:3px}
+  .person.now{border-color:#3fe0a5}
+  .person b{font-size:11px;letter-spacing:.16em;color:#7fe9ff;font-weight:600}
+  .person span{font-size:12.5px;color:#bfeefa}
+  @media (max-width:760px){.panel{display:none}}
+  button{position:fixed;top:16px;right:16px;background:transparent;border:1px solid #1e5566;color:#7fe9ff;padding:8px 14px;border-radius:6px;cursor:pointer;display:none}
+  button:hover{background:#0b2a35}
+</style>
+</head>
+<body>
+<svg id="hud" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+  <g class="thick">
+    <path d="M250 60 H640 L690 30 H960 L1010 60 H1380"/>
+    <path d="M40 200 V560 L68 590 V760 L130 800 H420"/>
+    <path d="M1560 200 V560 L1532 590 V760 L1470 800 H1180"/>
+    <path d="M450 860 H760 L800 830 H1000 L1040 860 H1150"/>
+  </g>
+  <g class="flow">
+    <path d="M250 60 H640 L690 30 H960 L1010 60 H1380"/>
+    <path d="M450 860 H760 L800 830 H1000 L1040 860 H1150"/>
+    <path d="M40 200 V560 L68 590 V760 L130 800 H420"/>
+    <path d="M1560 200 V560 L1532 590 V760 L1470 800 H1180"/>
+  </g>
+  <g class="thin">
+    <path d="M300 82 H600 L640 52"/><path d="M1300 82 H1060 L1020 52"/>
+    <path d="M58 220 V520 L78 545"/><path d="M1542 220 V520 L1522 545"/>
+    <path d="M500 884 H1100"/><path d="M160 150 V230 L190 260 H300"/><path d="M1440 150 V230 L1410 260 H1300"/>
+    <path d="M430 200 H560 L590 230 H700"/><path d="M1170 200 H1040 L1010 230 H900"/>
+    <path d="M430 520 H520 L550 550 H640"/><path d="M1170 520 H1080 L1050 550 H960"/>
+    <path d="M560 200 V150"/><path d="M1040 200 V150"/><path d="M800 830 V890"/><path d="M700 30 V0"/>
+    <path d="M130 800 V860"/><path d="M1470 800 V860"/><path d="M420 800 H330"/><path d="M1180 800 H1270"/>
+  </g>
+  <g class="spin" style="--t:40s"><circle cx="100" cy="72" r="56" class="seg"/></g>
+  <g class="spin rev" style="--t:26s"><circle cx="100" cy="72" r="38" class="seg2"/></g>
+  <circle cx="100" cy="72" r="24" class="thinc"/><circle cx="100" cy="72" r="7" class="thinc"/>
+  <g class="spin rev" style="--t:60s"><circle cx="1500" cy="810" r="46" class="seg"/></g>
+  <g class="spin" style="--t:34s"><circle cx="1500" cy="810" r="30" class="seg2"/></g>
+  <circle cx="1500" cy="810" r="14" class="thinc"/>
+  <g class="spin" style="--t:50s"><circle cx="1500" cy="72" r="30" class="seg"/></g>
+  <circle cx="1500" cy="72" r="16" class="thinc"/>
+  <circle cx="250" cy="60" r="6" class="ring"/><circle cx="250" cy="60" r="3" class="dot" style="animation-delay:0.0s"/><circle cx="640" cy="60" r="11" class="ring"/><circle cx="640" cy="60" r="5.5" class="dot" style="animation-delay:0.4s"/><circle cx="960" cy="30" r="6" class="ring"/><circle cx="960" cy="30" r="3" class="dot" style="animation-delay:0.7s"/><circle cx="1380" cy="60" r="11" class="ring"/><circle cx="1380" cy="60" r="5.5" class="dot" style="animation-delay:1.1s"/><circle cx="40" cy="200" r="6" class="ring"/><circle cx="40" cy="200" r="3" class="dot" style="animation-delay:1.5s"/><circle cx="40" cy="560" r="11" class="ring"/><circle cx="40" cy="560" r="5.5" class="dot" style="animation-delay:1.9s"/><circle cx="68" cy="760" r="6" class="ring"/><circle cx="68" cy="760" r="3" class="dot" style="animation-delay:2.2s"/><circle cx="130" cy="800" r="6" class="ring"/><circle cx="130" cy="800" r="3" class="dot" style="animation-delay:2.6s"/><circle cx="1560" cy="200" r="6" class="ring"/><circle cx="1560" cy="200" r="3" class="dot" style="animation-delay:3.0s"/><circle cx="1560" cy="560" r="11" class="ring"/><circle cx="1560" cy="560" r="5.5" class="dot" style="animation-delay:0.3s"/><circle cx="1532" cy="760" r="6" class="ring"/><circle cx="1532" cy="760" r="3" class="dot" style="animation-delay:0.7s"/><circle cx="1470" cy="800" r="6" class="ring"/><circle cx="1470" cy="800" r="3" class="dot" style="animation-delay:1.1s"/><circle cx="450" cy="860" r="11" class="ring"/><circle cx="450" cy="860" r="5.5" class="dot" style="animation-delay:1.4s"/><circle cx="1150" cy="860" r="11" class="ring"/><circle cx="1150" cy="860" r="5.5" class="dot" style="animation-delay:1.8s"/><circle cx="800" cy="830" r="11" class="ring"/><circle cx="800" cy="830" r="5.5" class="dot" style="animation-delay:2.2s"/><circle cx="560" cy="200" r="6" class="ring"/><circle cx="560" cy="200" r="3" class="dot" style="animation-delay:2.5s"/><circle cx="1040" cy="200" r="6" class="ring"/><circle cx="1040" cy="200" r="3" class="dot" style="animation-delay:2.9s"/><circle cx="520" cy="520" r="6" class="ring"/><circle cx="520" cy="520" r="3" class="dot" style="animation-delay:0.3s"/><circle cx="1080" cy="520" r="6" class="ring"/><circle cx="1080" cy="520" r="3" class="dot" style="animation-delay:0.7s"/><circle cx="420" cy="800" r="6" class="ring"/><circle cx="420" cy="800" r="3" class="dot" style="animation-delay:1.0s"/><circle cx="1180" cy="800" r="6" class="ring"/><circle cx="1180" cy="800" r="3" class="dot" style="animation-delay:1.4s"/><circle cx="700" cy="30" r="6" class="ring"/><circle cx="700" cy="30" r="3" class="dot" style="animation-delay:1.8s"/>
+</svg>
+<canvas id="c"></canvas>
+<section class="panel" id="tasks">
+  <h2><span>TASK ASSIGNED</span>
+</h2>
+  <div class="sub" id="taskSub">idle</div>
+  <div class="list" id="taskList"><div class="empty">Nothing yet. Ask me to open an app, search, or send a message.</div></div>
+</section>
+<div id="atomBox"><svg id="atom" viewBox="0 0 40 40" fill="none" stroke="#7fe9ff" stroke-width="1.6" aria-hidden="true">
+      <ellipse cx="20" cy="20" rx="17" ry="6.5"/><ellipse cx="20" cy="20" rx="17" ry="6.5" transform="rotate(60 20 20)"/><ellipse cx="20" cy="20" rx="17" ry="6.5" transform="rotate(120 20 20)"/>
+      <circle cx="20" cy="20" r="2.6" fill="#7fe9ff"/>
+    </svg><span id="atomTxt">no task running</span></div>
+<section class="panel" id="memory">
+  <h2><span>MEMORY</span><span class="tabs"><span class="tab on" id="tabTalk" role="tab" tabindex="0">talk</span><span class="tab" id="tabSaved" role="tab" tabindex="0">saved</span></span></h2>
+  <div class="sub" id="memSub">previous conversation</div>
+  <div class="list" id="memList"><div class="empty">Our conversation will appear here.</div></div>
+  <div class="list" id="savedList" style="display:none"></div>
+  <div id="memLive"></div>
+</section>
+<div id="bar" aria-label="processing"></div>
+<div id="label">starting</div>
+<div id="caption"></div>
+<div id="hint"></div>
+<button id="enable">Enable voice</button>
+<script>
+// ================= settings =================
+const params = new URLSearchParams(location.search);
+const MODEL  = params.get("model") || "llama3.2";   // any model from `ollama list`
+const LANG   = params.get("lang")  || "en-IN";      // try en-US if it mishears you
+// Talking over Aether interrupts it. Tune in the address if needed, e.g. ?bargeMin=0.05&debug=1
+const BARGE       = params.get("barge") !== "off";
+const BARGE_MIN   = parseFloat(params.get("bargeMin")   || "0.02");  // quietest voice level that counts
+const BARGE_RATIO = parseFloat(params.get("bargeRatio") || "1.6");   // how far above Aether's own echo
+const BARGE_HOLD  = parseInt(params.get("bargeHold")    || "120");   // ms of voice before it interrupts
+let DEBUG         = params.get("debug") === "1";   // or press the D key                      // shows live mic level vs threshold
+const OLLAMA = "http://127.0.0.1:11434/api/chat";
+// Wake-word matching is forgiving: speech recognition hears "aether" as ether, esther, either...
+const GREET  = new Set(["hey","hi","hello","ok","okay","yo","hay"]);
+const STRONG = new Set(["aether","ether","eather","ayther","esther","aithar","ethar","aeter","aither","ayter","eter","atter"]);
+function lev(a, b){
+  const d = Array.from({length:a.length+1}, (_, i) => [i, ...Array(b.length).fill(0)]);
+  for(let j=1;j<=b.length;j++) d[0][j] = j;
+  for(let i=1;i<=a.length;i++) for(let j=1;j<=b.length;j++)
+    d[i][j] = Math.min(d[i-1][j]+1, d[i][j-1]+1, d[i-1][j-1]+(a[i-1]===b[j-1]?0:1));
+  return d[a.length][b.length];
+}
+function findWake(txt){
+  const re = /[a-z']+/gi, toks = []; let m;
+  while((m = re.exec(txt))) toks.push({w:m[0].toLowerCase(), s:m.index, e:m.index+m[0].length});
+  for(let i=0;i<toks.length;i++){
+    const w = toks[i].w;
+    const greeted = i>0 && (GREET.has(toks[i-1].w) || (toks[i-1].w==="up" && i>1 && toks[i-2].w==="you"));
+    const loose = w.length>=4 && w.length<=8 && (lev(w,"aether")<=2 || lev(w,"ether")<=1);
+    const tight = lev(w,"aether")<=1 || lev(w,"ether")===0;
+    if(STRONG.has(w) || tight || (greeted && (loose || w==="either" || w==="other" || w==="eater"))){
+      let start = toks[i].s;
+      if(greeted){ start = toks[i-1].s; if(toks[i-1].w==="up" && i>1) start = toks[i-2].s; }
+      return {index:start, end:toks[i].e};
+    }
+  }
+  return null;
+}
+const STOP   = /^(?:stop|cancel|never\s?mind|that'?s all|go to sleep|goodbye|bye|quiet)\b/i;
+const ACTIVE_MS = 30000;                              // stays "awake" this long after each exchange
+
+const SYSTEM = "You are Aether, a calm, witty voice assistant in the style of JARVIS. You are speaking out loud, so reply in one or two short sentences with no markdown, lists or emojis. Call the user 'sir' now and then. When the user asks to open or close an app, open a website, or search the web, call the matching tool instead of only talking. If you do not know something, say so briefly. When the user asks you to message or text someone, call send_message with the contact's name and the exact text to send; never invent contacts or phone numbers. IMPORTANT: when the user just asks a question or asks you to tell them about something, answer it yourself out loud. Only use web_search, image_search or open_website when they explicitly say to search, google, look up online, show results, show pictures, or open a site.";
+const TOOLS = [
+  {type:"function", function:{name:"open_app", description:"Open an application on the user's Windows PC", parameters:{type:"object", properties:{name:{type:"string", description:"App name, for example notepad, calculator, chrome, settings, file explorer, task manager, vs code"}}, required:["name"]}}},
+  {type:"function", function:{name:"close_app", description:"Close an application that is running on the user's Windows PC", parameters:{type:"object", properties:{name:{type:"string", description:"App name, for example notepad, calculator, chrome, paint, task manager"}}, required:["name"]}}},
+  {type:"function", function:{name:"open_website", description:"Open a website in the browser", parameters:{type:"object", properties:{url:{type:"string", description:"Website address, for example youtube.com"}}, required:["url"]}}},
+  {type:"function", function:{name:"web_search", description:"Search Google for something", parameters:{type:"object", properties:{query:{type:"string"}}, required:["query"]}}},
+  {type:"function", function:{name:"get_time", description:"Get the current local date and time", parameters:{type:"object", properties:{}}}},
+  {type:"function", function:{name:"close_tab", description:"Close the current tab in the user's regular Chrome window", parameters:{type:"object", properties:{}}}},
+  {type:"function", function:{name:"image_search", description:"Search Google Images for pictures of something", parameters:{type:"object", properties:{query:{type:"string"}}, required:["query"]}}},
+  {type:"function", function:{name:"send_message", description:"Send a text message to one of the user's saved contacts on a messaging app. Use only when the user clearly asks to message someone.", parameters:{type:"object", properties:{contact:{type:"string", description:"The contact's name as the user said it"}, message:{type:"string", description:"The exact text to send, written from the user's point of view"}, app:{type:"string", description:"whatsapp"}}, required:["contact","message"]}}}
+];
+
+// ================= orb visuals =================
+const $ = id => document.getElementById(id);
+let state = "idle", level = 0, smooth = 0, t = 0, micAnalyser = null, speakLevel = 0, micRms = 0;
+const labels = {idle:"say \u201chey aether\u201d", listening:"listening", thinking:"processing", speaking:"aether"};
+function setState(s){ state = s; $("label").textContent = labels[s] || s; }
+function setCaption(who, text){ $("memLive").textContent = text ? (who ? who + ": " : "") + text : ""; }   // live subtitle lives in the Memory panel
+function setHint(h){ $("hint").textContent = h; }
+// ---- side panels, processing bar ----
+function showTab(saved){
+  $("memList").style.display = saved ? "none" : ""; $("savedList").style.display = saved ? "" : "none";
+  $("tabTalk").classList.toggle("on", !saved); $("tabSaved").classList.toggle("on", saved);
+  $("memSub").textContent = saved ? "who I know and what I remember" : "previous conversation";
+}
+$("tabTalk").onclick = () => showTab(false); $("tabSaved").onclick = () => showTab(true);
+for(const t of ["tabTalk","tabSaved"]) $(t).addEventListener("keydown", e => { if(e.key === "Enter" || e.key === " ") $(t).click(); });
+const memList = $("memList"), taskList = $("taskList"), atom = $("atom");
+function logMem(who, text){
+  text = (text || "").trim(); if(!text) return;
+  if(memList.querySelector(".empty")) memList.innerHTML = "";
+  const d = document.createElement("div"); d.className = "msg " + who;
+  const b = document.createElement("b"); b.textContent = who === "you" ? "you" : "aether";
+  const sp = document.createElement("span"); sp.textContent = text;
+  d.append(b, sp); memList.append(d);
+  while(memList.children.length > 40) memList.firstChild.remove();
+  memList.scrollTop = memList.scrollHeight;
+  $("memLive").textContent = "";
+}
+const TASK_NAMES = {open_app:"Open", close_app:"Close", close_tab:"Close current tab", open_website:"Open site", web_search:"Search", image_search:"Image search", send_message:"Message", get_time:"Check the time"};
+let runningTasks = 0, atomSince = 0, preTask = null;
+const looksLikeTask = t => Object.values(TOOL_INTENT).some(r => r.test(t)) || WEB_INTENT.test(t);
+function taskLabel(name, args){
+  args = args || {};
+  const what = args.name || args.url || args.query || (args.contact ? args.contact : "");
+  return (TASK_NAMES[name] || name) + (what ? " " + what : "");
+}
+function taskRename(t, name, args){ t.w.firstChild.textContent = taskLabel(name, args); }
+function taskCancel(t){            // the command turned out not to be an automation: remove it, stop the atom
+  t.d.remove(); runningTasks = Math.max(0, runningTasks - 1);
+  if(!runningTasks){ atom.classList.remove("busy"); $("taskSub").textContent = "idle"; $("atomTxt").textContent = "no task running"; }
+  if(!taskList.children.length) taskList.innerHTML = '<div class="empty">Nothing yet. Ask me to open an app, search, or send a message.</div>';
+}
+function taskStart(name, args, label){
+  args = args || {};
+  if(taskList.querySelector(".empty")) taskList.innerHTML = "";
+  const d = document.createElement("div"); d.className = "task run";
+  const i = document.createElement("i"), w = document.createElement("div");
+  w.textContent = label || taskLabel(name, args);
+  const sm = document.createElement("small"); sm.textContent = "working..."; w.append(sm);
+  d.append(i, w); taskList.append(d);
+  while(taskList.children.length > 30) taskList.firstChild.remove();
+  taskList.scrollTop = taskList.scrollHeight;
+  runningTasks++; atomSince = Date.now(); atom.classList.add("busy"); $("taskSub").textContent = "working on it"; $("atomTxt").textContent = "running task";
+  return {d, sm, w};
+}
+function taskEnd(t, ok, msg){
+  t.d.className = "task " + (ok ? "ok" : "bad"); t.sm.textContent = (msg || (ok ? "done" : "failed")).replace(/, sir\.?$/, "");
+  runningTasks = Math.max(0, runningTasks - 1);
+  if(!runningTasks){
+    // tasks can finish in a blink; keep the atom turning a moment so you can see it
+    setTimeout(() => {
+      if(runningTasks) return;
+      atom.classList.remove("busy"); $("taskSub").textContent = "idle"; $("atomTxt").textContent = "no task running";
+    }, Math.max(0, 700 - (Date.now() - atomSince)));
+  }
+}
+const BARN = 14, barEl = $("bar"), segs = [];
+for(let i = 0; i < BARN; i++){ const e = document.createElement("i"); barEl.append(e); segs.push(e); }
+function updateBar(){
+  for(let i = 0; i < BARN; i++){
+    let on;
+    if(runningTasks > 0) on = false;                 // automation shows on the atom, not the bar
+    else if(state === "thinking") on = (((i - t*9) % BARN) + BARN) % BARN < 4;
+    else if(state === "idle") on = false;
+    else on = i < Math.round(Math.min(1, level) * BARN);
+    segs[i].classList.toggle("on", on);
+  }
+}
+window.setState = setState; window.setLevel = v => { level = v; };
+
+const cv = $("c"), g = cv.getContext("2d");
+function resize(){ cv.width = innerWidth * devicePixelRatio; cv.height = innerHeight * devicePixelRatio; }
+addEventListener("resize", resize); resize();
+
+function ring(cx, cy, r, amp, freq, phase, alpha, width){
+  g.beginPath();
+  const n = 180;
+  for(let i=0;i<=n;i++){
+    const a = i/n*Math.PI*2;
+    const wob = Math.sin(a*freq + phase)*amp + Math.sin(a*(freq+3) - phase*1.3)*amp*0.5;
+    const rr = r + wob, x = cx + Math.cos(a)*rr, y = cy + Math.sin(a)*rr;
+    i ? g.lineTo(x,y) : g.moveTo(x,y);
+  }
+  g.closePath();
+  g.strokeStyle = `rgba(80,225,255,${alpha})`;
+  g.lineWidth = width * devicePixelRatio;
+  g.stroke();
+}
+
+function currentLevel(){
+  if(state === "speaking")
+    return Math.min(1, 0.28 + 0.22*Math.abs(Math.sin(t*9))*Math.abs(Math.sin(t*3.1)) + speakLevel*0.5);
+  if(state === "listening" && micAnalyser) return Math.min(1, micRms*4);   // micRms is updated by the fast timer below
+  return 0;
+}
+
+function frame(){
+  t += 0.016;
+  speakLevel *= 0.9;
+  level = currentLevel();
+  smooth += (level - smooth) * 0.18;
+
+  const W = cv.width, H = cv.height, cx = W/2, cy = H*0.42;
+  const base = Math.min(W,H) * 0.14;
+  g.clearRect(0,0,W,H);
+
+  const energy = state==="idle" ? 0.08 : state==="thinking" ? 0.2 : smooth;
+  const pulse = 1 + Math.sin(t*(state==="idle"?1.2:2.4))*0.02 + energy*0.12;
+
+  const glow = g.createRadialGradient(cx,cy,base*0.2,cx,cy,base*(2.2+energy*1.2));
+  glow.addColorStop(0, `rgba(60,210,255,${0.28+energy*0.35})`);
+  glow.addColorStop(0.5, "rgba(20,110,170,0.10)");
+  glow.addColorStop(1, "rgba(0,0,0,0)");
+  g.fillStyle = glow; g.fillRect(0,0,W,H);
+
+  const core = g.createRadialGradient(cx,cy,0,cx,cy,base*0.9*pulse);
+  core.addColorStop(0, "rgba(220,250,255,0.95)");
+  core.addColorStop(0.35, `rgba(90,220,255,${0.55+energy*0.3})`);
+  core.addColorStop(1, "rgba(20,120,180,0)");
+  g.fillStyle = core; g.beginPath(); g.arc(cx,cy,base*0.9*pulse,0,Math.PI*2); g.fill();
+
+  const A = base * (0.02 + energy*0.22);
+  for(let k=0;k<5;k++)
+    ring(cx, cy, base*(1.05+k*0.16)*pulse, A*(1-k*0.15), 4+k, t*(1.4+k*0.35)*(k%2?-1:1), 0.75-k*0.12, 2-k*0.25);
+
+  if(state === "thinking"){
+    g.strokeStyle = "rgba(150,240,255,0.9)"; g.lineWidth = 3*devicePixelRatio;
+    g.beginPath(); g.arc(cx,cy,base*2.0,t*3,t*3+Math.PI*0.7); g.stroke();
+  }
+  updateBar();
+  requestAnimationFrame(frame);
+}
+frame();
+
+// ================= microphone (orb waves) =================
+let audioCtx = null;
+async function startMic(showError){
+  try{
+    const stream = await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true, noiseSuppression:true, autoGainControl:true}});
+    audioCtx = new AudioContext();
+    const src = audioCtx.createMediaStreamSource(stream);
+    audioCtx.resume().catch(() => {});
+    micAnalyser = audioCtx.createAnalyser(); micAnalyser.fftSize = 1024; src.connect(micAnalyser);
+    return true;
+  }catch(e){
+    $("enable").style.display = "block";
+    if(showError) setHint("Microphone blocked: " + e.message + ". Click the lock icon by the address and allow it.");
+    return false;
+  }
+}
+
+// ================= speaking (text to speech) =================
+const synth = window.speechSynthesis;
+let voice = null, pendingSay = 0, streaming = false, busy = false, stopAfter = false, turnId = 0, critical = false;
+const blocked = [];
+function pickVoice(){
+  const vs = synth.getVoices();
+  const en = vs.filter(v => /^en/i.test(v.lang));
+  const want = (params.get("voice") || "").toLowerCase();
+  // Prefer an installed high-quality English voice; preserve explicit ?voice= overrides.
+  voice = (want && vs.find(v => v.name.toLowerCase().includes(want)))
+       || en.find(v => /natural|online/i.test(v.name) && /en-(IN|GB|US)/i.test(v.lang))
+       || en.find(v => /google.*english/i.test(v.name))
+       || en.find(v => /neerja|aria|jenny|sonia|libby|heera|samantha/i.test(v.name))
+       || en.find(v => /en-IN/i.test(v.lang))
+       || en[0] || null;
+}
+synth.onvoiceschanged = pickVoice; pickVoice();
+
+function refreshState(){
+  if(pendingSay > 0) setState("speaking");
+  else if(streaming) setState("thinking");
+}
+function say(text, turn = turnId){
+  text = (text || "").trim();
+  if(!text || turn !== turnId) return;      // a stale turn (you interrupted) must not speak
+  setCaption("aether", text);
+  const u = new SpeechSynthesisUtterance(text);
+  if(voice) u.voice = voice;
+  u.rate = 0.94;
+  u.pitch = 1.0;
+  u.onboundary = () => { speakLevel = 0.7 + Math.random()*0.3; };
+  u.onend = u.onerror = ev => {
+    if(turn !== turnId) return;               // leftover from an interrupted turn
+    pendingSay = Math.max(0, pendingSay - 1);
+    if(ev.type === "error" && ev.error === "not-allowed"){
+      blocked.push(text);
+      setHint("Click once anywhere on this window to enable my voice.");
+    }
+    refreshState();
+    finishIfIdle();
+  };
+  busy = true; pendingSay++; pauseRec(); refreshState();
+  synth.speak(u);
+}
+function cancelAll(){
+  turnId++; cmdBuf = ""; clearTimeout(cmdTimer);
+  if(abortCtl) abortCtl.abort();
+  synth.cancel(); pendingSay = 0; streaming = false;
+}
+
+// ================= barge-in: talk over Aether and it stops =================
+let echoPeak = 0, ambient = 0.01, vadSince = 0, vadStart = 0, vadPhase = "";
+function interrupt(){
+  if(critical) return;
+  cancelAll();                                // bumps turnId, aborts the model, silences speech
+  busy = false; stopAfter = false; armConfirm();
+  paused = false; startRec();                 // start hearing you immediately
+  enterActive(); setState("listening"); setCaption("you", "...");
+}
+setInterval(() => {
+  if(!micAnalyser) return;
+  const d = new Uint8Array(micAnalyser.fftSize);
+  micAnalyser.getByteTimeDomainData(d);
+  let sum = 0; for(const v of d){ const x = (v - 128) / 128; sum += x*x; }
+  micRms = Math.sqrt(sum / d.length);
+  if(audioCtx && audioCtx.state === "suspended") audioCtx.resume().catch(() => {});
+  const now = performance.now();
+  const talking = busy && !critical && (pendingSay > 0 || streaming);
+  const phase = pendingSay > 0 ? "speaking" : (talking ? "thinking" : "");
+  let thr = 0;
+  if(phase !== vadPhase){ vadPhase = phase; vadStart = now; echoPeak = 0; vadSince = 0; }
+  if(!phase){
+    ambient = ambient*0.97 + micRms*0.03;     // learn the room noise while nothing is happening
+  }else{
+    if(phase === "speaking"){
+      // echoPeak = how loud Aether's own voice sounds in the mic; it only learns while you are quiet
+      const lim = Math.max(BARGE_MIN, echoPeak * BARGE_RATIO);
+      if(now - vadStart < 400 || micRms < lim) echoPeak = Math.max(echoPeak * 0.998, micRms);
+      thr = Math.max(BARGE_MIN, echoPeak * BARGE_RATIO);
+    }else thr = Math.max(BARGE_MIN, ambient * 3.5);
+    if(BARGE && now - vadStart > 400 && micRms > thr){
+      if(!vadSince) vadSince = now;
+      else if(now - vadSince > BARGE_HOLD){ vadSince = 0; interrupt(); }
+    }else vadSince = 0;
+  }
+  if(DEBUG){
+    let el = $("dbg");
+    if(!el){ el = document.createElement("div"); el.id = "dbg"; el.style.cssText = "position:fixed;left:8px;bottom:8px;font:12px monospace;color:#9cf;z-index:9"; document.body.appendChild(el); }
+    el.textContent = "rms " + micRms.toFixed(3) + "  thr " + thr.toFixed(3) + "  echo " + echoPeak.toFixed(3) + "  " + (phase || "idle");
+  }
+}, 25);
+
+// ================= conversation state =================
+let mode = "standby", activeUntil = 0, abortCtl = null, pendingConfirm = null;
+const history = [];
+
+function enterActive(){ mode = "active"; activeUntil = Date.now() + ACTIVE_MS; if(!busy) setState("listening"); }
+function goStandby(){ mode = "standby"; if(!busy) setState("idle"); }
+function finishIfIdle(){
+  if(streaming || pendingSay > 0) return;
+  if(critical) return;
+  busy = false;
+  armConfirm();
+  if(stopAfter){ stopAfter = false; goStandby(); setCaption("", ""); }
+  else enterActive();
+  resumeRec();
+}
+setInterval(() => {
+  const waitingForYes = pendingConfirm && Date.now() < pendingConfirm.until;   // stay awake while a message awaits your yes
+  if(mode === "active" && !busy && !waitingForYes && Date.now() > activeUntil){ goStandby(); setCaption("", ""); }
+}, 1000);
+
+function flushSentences(b, turn){
+  const re = /^(.*?[.!?])\s+/s; let m;
+  while((m = re.exec(b)) && m[1].length > 1){ say(m[1], turn); b = b.slice(m[0].length); }
+  return b;
+}
+
+const WEBTOOLS = new Set(["web_search","image_search","open_website"]);
+// a tool only runs if your own words ask for it (a small model sometimes calls tools on plain questions)
+const TOOL_INTENT = {
+  open_app:/\b(open|launch|start|run|bring up)\b/i, close_app:/\b(close|quit|exit|kill|shut)\b/i, close_tab:/\btabs?\b/i,
+  get_time:/\b(time|date|day|today|clock)\b/i, send_message:/\b(message|text|tell|send|whatsapp|msg|ping)\b/i
+};
+function toolBlocked(name){
+  if(WEBTOOLS.has(name)) return !WEB_INTENT.test(lastUserText);
+  return TOOL_INTENT[name] ? !TOOL_INTENT[name].test(lastUserText) : false;
+}
+const WEB_INTENT = /\b(search|google|look\s?up|browse|find (me )?(online|on the web)|show (me )?(the )?(results|pictures|images|photos)|images? of|pictures? of|open|go to|visit|website|web ?site|\.com|\.org|\.in)\b|\.(com|org|in|net)\b/i;
+let lastUserText = "";
+const FORWARD = new Set(["open_app","close_app","close_tab","open_website","web_search","image_search"]);
+const YES = /^(yes|yeah|yep|yup|sure|please do|do it|go ahead|send it|send|confirm)( please| sir| send it)?$/;
+const NO  = /^(no|nope|cancel|don'?t|do not|stop|never ?mind|abort)\b/;
+const norm = t => t.toLowerCase().replace(/[^a-z' ]/g, " ").replace(/\s+/g, " ").trim();
+
+async function callAction(name, args){
+  try{
+    const r = await fetch("/action", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({name, args})});
+    return await r.json();
+  }catch(_){ return {ok:false, message:"I couldn't reach my automation server"}; }
+}
+function armConfirm(){
+  if(pendingConfirm && !pendingConfirm.armedAt){ pendingConfirm.armedAt = Date.now(); pendingConfirm.until = Date.now() + 45000; }
+}
+async function prepareSend(args){
+  const contact = String(args.contact || "").trim(), message = String(args.message || "").trim();
+  const app = String(args.app || "whatsapp").toLowerCase();
+  if(!contact || !message) return "I need both a name and a message, sir.";
+  if(!/whatsapp/.test(app)) return "I can only send through WhatsApp for now, sir.";
+  const r = await callAction("find_contact", {contact});
+  if(!r.ok) return r.message + ", sir.";
+  pendingConfirm = {args:{contact:r.message, message, app:"whatsapp"}, armedAt:0, until:Date.now() + 120000};
+  return "I'll send " + r.message + " this: \u201c" + message + "\u201d. Shall I send it, sir?";
+}
+async function runConfirmed(pc){
+  critical = true; busy = true; pauseRec(); setState("thinking");
+  const tk = taskStart("send_message", pc.args);
+  const j = await callAction("send_message", {...pc.args, confirmed:true});
+  critical = false;
+  const msg = j.message + (j.ok ? ", sir." : ".");
+  taskEnd(tk, !!j.ok, msg);
+  history.push({role:"assistant", content:msg}); logMem("aether", msg);
+  say(msg);
+  if(pendingSay === 0) finishIfIdle();
+}
+
+let lastToolOk = true;
+async function runTool(name, args){
+  if(typeof args === "string"){ try{ args = JSON.parse(args); }catch(_){ args = {}; } }
+  args = args || {};
+  if(name === "send_message") return await prepareSend(args);
+  if(!FORWARD.has(name) && name !== "get_time"){ lastToolOk = false; return "I can't do that yet, sir."; }
+  if(toolBlocked(name)) return "";   // a plain question gets a spoken answer, not an action
+  if(name === "get_time"){
+    const d = new Date();
+    return "It's " + d.toLocaleTimeString([], {hour:"numeric", minute:"2-digit"}) + " on " +
+           d.toLocaleDateString([], {weekday:"long", month:"long", day:"numeric"}) + ".";
+  }
+  try{
+    const r = await fetch("/action", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({name, args})});
+    const j = await r.json();
+    lastToolOk = !!j.ok;
+    return j.message + (j.ok ? ", sir." : ".");
+  }catch(_){ lastToolOk = false; return "I couldn't reach my automation server."; }
+}
+
+async function askPlain(text, turn){      // answer from knowledge only, no tools
+  const res = await fetch(OLLAMA, {method:"POST", signal:abortCtl.signal, headers:{"Content-Type":"application/json"},
+    body: JSON.stringify({model:MODEL, stream:false, keep_alive:"30m", options:{num_ctx:2048},
+      messages:[{role:"system", content:sysPrompt() + " Answer directly from your own knowledge."}, ...history, {role:"user", content:text}]})});
+  const j = await res.json();
+  const ans = ((j.message || {}).content || "").trim() || "I'm not sure about that, sir.";
+  if(turn !== turnId) return;
+  say(ans, turn); logMem("aether", ans);
+  history.push({role:"user", content:text}, {role:"assistant", content:ans});
+}
+
+async function ask(text){
+  history.push({role:"user", content:text});
+  while(history.length > 8) history.shift();
+  const turn = turnId; lastUserText = text;
+  streaming = true; busy = true; pauseRec(); refreshState();
+  let buf = "", full = "", calls = [];
+  abortCtl = new AbortController();
+  try{
+    const res = await fetch(OLLAMA, {
+      method:"POST", signal:abortCtl.signal, headers:{"Content-Type":"application/json"},
+      body: JSON.stringify({
+        model: MODEL, stream: true, keep_alive: "30m", options: {num_ctx: 2048}, tools: TOOLS,
+        messages: [{role:"system", content:sysPrompt()}, ...history]
+      })
+    });
+    if(!res.ok) throw new Error("Ollama replied " + res.status + ": " + (await res.text()).slice(0,200));
+    const reader = res.body.getReader(), dec = new TextDecoder();
+    let acc = "";
+    while(true){
+      const {done, value} = await reader.read();
+      if(done) break;
+      acc += dec.decode(value, {stream:true});
+      let nl;
+      while((nl = acc.indexOf("\n")) >= 0){
+        const line = acc.slice(0, nl).trim(); acc = acc.slice(nl + 1);
+        if(!line) continue;
+        let j; try{ j = JSON.parse(line); }catch(_){ continue; }
+        if(j.error) throw new Error(j.error);
+        const m = j.message || {};
+        if(m.content){ buf += m.content; full += m.content; buf = flushSentences(buf, turn); }
+        if(m.tool_calls) calls.push(...m.tool_calls);
+      }
+    }
+    if(turn !== turnId) return;
+    if(buf.trim()) say(buf, turn);
+    for(const c of calls){
+      if(turn !== turnId) return;             // interrupted: never run tools after that
+      let cargs = c.function.arguments || {};
+      if(typeof cargs === "string"){ try{ cargs = JSON.parse(cargs); }catch(_){ cargs = {}; } }
+      const blockedWeb = toolBlocked(c.function.name);
+      let tk = null;                       // a plain question is not an automation task
+      if(!blockedWeb){
+        if(preTask){ tk = preTask; preTask = null; taskRename(tk, c.function.name, cargs); }
+        else tk = taskStart(c.function.name, cargs);
+      }
+      lastToolOk = true;
+      const msg = await runTool(c.function.name, cargs);
+      if(tk) taskEnd(tk, lastToolOk && !!msg, msg);
+      if(turn !== turnId) return;
+      full += (full ? " " : "") + msg;
+      say(msg, turn);
+    }
+    if(!full.trim()){
+      if(calls.length && !history.noRetry){ history.pop(); history.noRetry = true; try{ return await askPlain(text, turn); } finally{ history.noRetry = false; } }
+      say("I'm not sure what to say to that, sir.", turn);
+    }
+    history.push({role:"assistant", content: full || "Done."});
+    logMem("aether", full);
+  }catch(e){
+    if(e.name !== "AbortError" && turn === turnId){
+      setHint("Error: " + e.message);
+      say("I couldn't reach my brain, sir. Is Ollama running?", turn);
+    }
+  }finally{
+    if(turn === turnId){ streaming = false; finishIfIdle(); }
+  }
+}
+
+// ---- what Aether knows: one list per person you introduce yourself as, plus facts about itself ----
+// stored in E:\Aether\profile.json (only what is said out loud)
+let store = {current:"", people:{}, aether:{notes:[]}};
+const SELF = {name:"Aether", role:"a local voice assistant running on your PC", brain: MODEL + " through Ollama", voice:"Chrome speech recognition and your PC's voice"};
+function personFacts(p){
+  const bits = [];
+  if(p.city) bits.push("lives in " + p.city);
+  if(p.work) bits.push("works " + p.work);
+  if(p.birthday) bits.push("birthday is " + p.birthday);
+  for(const [k, v] of Object.entries(p.favourites || {})) bits.push("favourite " + k + " is " + v);
+  for(const n of (p.notes || [])) bits.push("asked me to remember: " + n);
+  return bits;
+}
+function renderSaved(){
+  const box = $("savedList"); box.textContent = "";
+  const add = (title, bits, now) => {
+    const d = document.createElement("div"); d.className = "person" + (now ? " now" : "");
+    const h = document.createElement("b"); h.textContent = title + (now ? "  \u2022 talking now" : ""); d.append(h);
+    if(!bits.length){ const e = document.createElement("span"); e.className = "empty"; e.textContent = "nothing saved yet"; d.append(e); }
+    for(const x of bits){ const l = document.createElement("span"); l.textContent = x; d.append(l); }
+    box.append(d);
+  };
+  add("ABOUT AETHER", ["name: " + SELF.name, "I am " + SELF.role, "brain: " + SELF.brain].concat((store.aether.notes || []).map(n => "note: " + n)), false);
+  const names = Object.keys(store.people);
+  for(const n of names) add(n, personFacts(store.people[n]), n === store.current);
+  if(!names.length){ const e = document.createElement("div"); e.className = "empty"; e.textContent = "No one yet. Say \u201cmy name is ...\u201d and a list is made for you."; box.append(e); }
+}
+async function loadProfile(){
+  const j = await callAction("profile_get", {});
+  try{ const d = JSON.parse(j.message || "{}"); store = {current:d.current || "", people:d.people || {}, aether:d.aether || {notes:[]}}; }catch(_){}
+  renderSaved();
+}
+function me(){ return store.current ? store.people[store.current] || {} : null; }
+function profileText(){
+  const parts = [];
+  if(store.current){
+    const b = personFacts(me());
+    parts.push("The person speaking is " + store.current + (b.length ? " (" + b.join("; ") + ")" : ""));
+  }
+  const others = Object.keys(store.people).filter(n => n !== store.current && n !== "Unnamed");
+  if(others.length) parts.push("you also know " + others.join(", "));
+  return parts.join(". ");
+}
+function sysPrompt(){
+  const pt = profileText();
+  return SYSTEM + " Your name is Aether. You cannot identify anyone by voice, so if asked whether you recognise their voice, say honestly that you cannot verify voices and go by who last introduced themselves." +
+    (pt ? " What you know: " + pt + "." : "");
+}
+const clean = t => t.replace(/[.!?,\s]+$/,"").trim();
+function tell(r){ logMem("aether", r); say(r); }
+async function remember(key, value, reply){
+  const j = await callAction("profile_set", {key, value});
+  if(!j.ok){ return say("I couldn't save that, sir."); }
+  await loadProfile(); tell(reply);
+}
+function findPerson(n){ n = n.toLowerCase().trim(); return Object.keys(store.people).find(k => k.toLowerCase() === n); }
+function factsSentence(name){
+  const b = personFacts(store.people[name] || {});
+  return b.length ? name + " " + b.join(". They ") + "." : "I only know the name " + name + ".";
+}
+// returns true when the sentence was about remembering or recalling people / myself
+async function profileIntent(text){
+  let m;
+  // introductions open that person's list
+  m = text.match(/\b(?:my name is|call me|i am called)\s+(?!(?:a|an|the|back|later|when|if|tomorrow|please)\b)([a-z][a-z' -]{0,30}?)(?:\s+(?:and|but|so|because)\b.*)?[.!?]*$/i);
+  if(m){
+    const n = clean(m[1]).replace(/\b\w/g, c => c.toUpperCase());
+    const j = await callAction("profile_switch", {person:n});
+    await loadProfile();
+    tell(j.ok && /^known:/.test(j.message) ? "Welcome back, " + n + ". I remember you." : "Nice to meet you, " + n + ". I've made a list for you.");
+    return true;
+  }
+  // facts go under the person talking now
+  const withWho = r => store.current ? r : r + " I'll file it until I know your name.";
+  if((m = text.match(/\bi (?:live|stay) in\s+(.+)/i))){ const v = clean(m[1]); await remember("city", v, withWho("Noted, you live in " + v + ".")); return true; }
+  if((m = text.match(/\bi work (as|at|in|for)\s+(.+)/i))){ const v = m[1] + " " + clean(m[2]); await remember("work", v, withWho("Got it, you work " + v + ".")); return true; }
+  if((m = text.match(/\bmy birthday is\s+(.+)/i))){ const v = clean(m[1]); await remember("birthday", v, withWho("I'll remember your birthday is " + v + ".")); return true; }
+  if((m = text.match(/\bmy favou?rite (\w+(?: \w+)?) is\s+(.+)/i))){ const v = clean(m[2]); await remember("favourite " + m[1].toLowerCase(), v, withWho("Noted, your favourite " + m[1].toLowerCase() + " is " + v + ".")); return true; }
+  if((m = text.match(/^(?:please )?remember (?:that )?(.+)/i))){ const v = clean(m[1]); await remember("notes", v, withWho("I'll remember that.")); return true; }
+  // forgetting
+  if((m = text.match(/\bforget (?:about )?(?!everything|all\b)([a-z][a-z' -]{1,30})$/i)) && findPerson(clean(m[1]))){
+    const who = findPerson(clean(m[1])); await callAction("profile_clear", {person:who}); await loadProfile(); tell("I've forgotten " + who + ", sir."); return true;
+  }
+  if(/\bforget (everything|all)( about me)?\b/i.test(text)){
+    await callAction("profile_clear", {}); await loadProfile(); tell("I've forgotten everyone, sir."); return true;
+  }
+  // about me (Aether)
+  if(/\b(what(?:'s| is) your name|who are you|tell me about yourself|introduce yourself|what are you)\b/i.test(text)){
+    tell("I'm " + SELF.name + ", " + SELF.role + ". My brain is " + SELF.brain + "." + (store.current ? " And you're " + store.current + ", if I remember right." : "")); return true;
+  }
+  // list of people
+  if(/\bwho (?:do you know|have you met)|(?:list|show) (?:the )?(?:people|everyone)\b/i.test(text)){
+    const n = Object.keys(store.people).filter(x => x !== "Unnamed");
+    tell(n.length ? "I know " + n.join(", ") + "." : "I don't know anyone yet, sir."); return true;
+  }
+  // about a named person
+  if((m = text.match(/\b(?:what do you know about|tell me about|who is)\s+([a-z][a-z' -]{1,30})$/i)) && findPerson(clean(m[1]))){
+    tell(factsSentence(findPerson(clean(m[1])))); return true;
+  }
+  // about the person talking
+  if(/\b(who am i|what(?:'s| is) my name|do you (?:know|recogni[sz]e|remember) (?:me|my voice|who i am)|what do you know about me|recogni[sz]e my voice|tell me (?:my|about me)|my details)\b/i.test(text)){
+    let r;
+    if(store.current){
+      const b = personFacts(me());
+      r = (/voice|recogni/i.test(text) ? "I can't truly identify voices, sir. Going by who last introduced themselves, I think you're " + store.current + ". " : "You're " + store.current + ". ") +
+          (b.length ? "I know that you " + b.join(". You ").replace(/\bmy\b/g, "your") + "." : "That's all I know so far.");
+    }else r = "I don't know who you are yet, sir. Tell me, for example, my name is Aether.";
+    tell(r); return true;
+  }
+  return false;
+}
+
+async function command(text){
+  text = text.trim();
+  if(!text) return;
+  setCaption("you", text); logMem("you", text);
+  if(STOP.test(text)){ cancelAll(); stopAfter = true; say("Standing by, sir."); return; }
+  busy = true; pauseRec();
+  if(await profileIntent(text)){ return; }
+  // the atom starts turning the moment a command that sounds like an action is accepted
+  if(looksLikeTask(text)) preTask = taskStart("", {}, "Working on: " + text.slice(0, 48));
+  try{ await ask(text); }
+  finally{ if(preTask){ taskCancel(preTask); preTask = null; } }
+}
+
+// ================= listening (speech recognition) =================
+let rec = null, recRunning = false, paused = false, wantRec = false, restartDelay = 100;
+function setupRec(){
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if(!SR){ setHint("This browser has no speech recognition. Open Aether in Chrome or Edge."); return false; }
+  rec = new SR();
+  rec.continuous = true; rec.interimResults = true; rec.lang = LANG; rec.maxAlternatives = 5;
+  rec.onstart = () => { recRunning = true; restartDelay = 100; };
+  rec.onend = () => { recRunning = false; if(wantRec && !paused) setTimeout(startRec, restartDelay); };
+  rec.onerror = e => {
+    if(e.error === "not-allowed" || e.error === "service-not-allowed"){
+      wantRec = false; $("enable").style.display = "block";
+      setHint("Microphone blocked. Click the lock icon by the address, allow it, then press Enable voice.");
+    }else if(e.error !== "no-speech" && e.error !== "aborted" && e.error !== "network"){
+      setHint("Speech recognition problem: " + e.error);
+    }
+    if(e.error === "network"){
+      restartDelay = 4000; setHint("Speech service unreachable. Chrome's voice recognition needs internet.");
+    }
+  };
+  rec.onresult = e => {
+    for(let i = e.resultIndex; i < e.results.length; i++){
+      const r = e.results[i], txt = r[0].transcript.trim();
+      if(!r.isFinal){
+        if(mode === "standby" && !busy){          // wake on the interim words, don't wait for the sentence to end
+          
+          for(let j = 0; j < r.length; j++){
+            if(findWake(r[j].transcript)){ enterActive(); beep(); setCaption("you", txt + " ..."); break; }
+          }
+        }
+        if(mode === "active" && !busy){
+          activeUntil = Date.now() + ACTIVE_MS;                         // still talking: stay awake
+          if(cmdBuf){ clearTimeout(cmdTimer); cmdTimer = setTimeout(flushCommand, CMD_WAIT); }  // and keep waiting
+          setCaption("you", (cmdBuf + " " + txt).trim() + " ...");
+        }
+        continue;
+      }
+      const alts = [];
+      for(let j = 0; j < r.length; j++) alts.push(r[j].transcript.trim());
+      handleFinal(alts);
+    }
+  };
+  return true;
+}
+function beep(){                      // tiny chirp so you know it heard "hey aether" at once
+  try{
+    if(!audioCtx) return;
+    const o = audioCtx.createOscillator(), gn = audioCtx.createGain();
+    o.type = "sine"; o.frequency.value = 880; gn.gain.value = 0.0001;
+    o.connect(gn); gn.connect(audioCtx.destination);
+    const n = audioCtx.currentTime;
+    gn.gain.exponentialRampToValueAtTime(0.12, n + 0.01); gn.gain.exponentialRampToValueAtTime(0.0001, n + 0.14);
+    o.start(n); o.stop(n + 0.16);
+  }catch(_){}
+}
+function startRec(){ if(!rec || recRunning || paused || !wantRec) return; try{ rec.start(); }catch(_){} }
+function pauseRec(){ paused = true; try{ rec && rec.abort(); }catch(_){} }
+function resumeRec(){ paused = false; setTimeout(startRec, 150); }
+
+// Chrome often splits one sentence into several pieces at tiny pauses. Collect the pieces and
+// act only after about a second of silence, so "open ... chrome" is not run as two commands.
+const CMD_WAIT = 1550;
+let cmdBuf = "", cmdTimer = null;
+function queueCommand(t){
+  cmdBuf = (cmdBuf + " " + t).trim();
+  setCaption("you", cmdBuf + " ...");
+  clearTimeout(cmdTimer);
+  cmdTimer = setTimeout(flushCommand, CMD_WAIT);
+}
+function flushCommand(){
+  const t = cmdBuf; cmdBuf = ""; clearTimeout(cmdTimer);
+  if(t && !busy) command(t);
+}
+function handleFinal(alts){
+  if(busy || !alts[0]) return;
+  if(pendingConfirm){
+    const pc = pendingConfirm, now = Date.now(), said = norm(alts[0]);
+    if(pc.armedAt && now - pc.armedAt > 400){
+      pendingConfirm = null;                  // decided once: yes sends, anything else cancels
+      if(now < pc.until && YES.test(said)){ activeUntil = now + ACTIVE_MS; setCaption("you", alts[0]); runConfirmed(pc); return; }
+      if(NO.test(said) || STOP.test(alts[0])){ setCaption("you", alts[0]); say("Cancelled, sir. Nothing was sent."); return; }
+    }else if(!pc.armedAt) return;
+  }
+  if(mode === "standby"){
+    let txt = alts[0], m = null;
+    for(const a of alts){ m = findWake(a); if(m){ txt = a; break; } }   // try every alternative heard
+    if(!m){ return; }
+    enterActive();
+    const rest = txt.slice(m.end).replace(/^[\s,.:;!?-]+/, "");
+    if(rest.length > 2) queueCommand(rest);
+    else { setCaption("you", txt); say("Yes, sir?"); }
+  }else{
+    activeUntil = Date.now() + ACTIVE_MS;
+    const txt = alts[0], m = findWake(txt);
+    const cmd = (m && m.index <= 8) ? txt.slice(m.end).replace(/^[\s,.:;!?-]+/, "") : txt;
+    if(cmd.length > 0) queueCommand(cmd);
+    else say("Yes, sir?");
+  }
+}
+
+// ================= start up =================
+async function initVoice(showError){
+  const ok = await startMic(showError);
+  if(!ok) return;
+  if(!rec && !setupRec()) return;
+  $("enable").style.display = "none";
+  wantRec = true; paused = false; startRec();
+  setState("idle");
+  setHint("");
+}
+$("enable").onclick = () => initVoice(true);
+
+// first click anywhere: unlock audio, replay anything the browser refused to speak
+addEventListener("pointerdown", () => {
+  if(audioCtx && audioCtx.state === "suspended") audioCtx.resume();
+  while(blocked.length) say(blocked.shift());
+  if(blocked.length === 0 && $("hint").textContent.startsWith("Click once")) setHint("");
+});
+addEventListener("keydown", e => { if(e.key === "d" || e.key === "D"){ DEBUG = !DEBUG; const el = $("dbg"); if(el && !DEBUG) el.remove(); } });
+// click the orb: wake by hand
+cv.addEventListener("click", () => {
+  if(!wantRec){ initVoice(true); return; }
+  if(busy){ cancelAll(); busy = false; }
+  enterActive(); setCaption("you", "(woken by click)"); say("Yes, sir?");
+});
+
+// watchdog: if the mic or recogniser ever stops, bring it back on its own
+setInterval(() => {
+  if(!rec && !wantRec) return;
+  if(!wantRec){ initVoice(false); return; }
+  if(!recRunning && !paused && !busy) startRec();
+}, 4000);
+
+(async () => {
+  setState("idle");
+  loadProfile();
+  await initVoice(false);     // listen straight away, no tap needed
+  if(wantRec){ enterActive(); activeUntil = Date.now() + 60000; setHint(""); }
+  if(!wantRec){                // mic not ready yet: keep trying quietly; the button stays only as a last resort
+    $("enable").style.display = "block"; setHint("Click Allow on the microphone prompt (once), or press Enable voice.");
+    const retry = setInterval(async () => { if(wantRec){ clearInterval(retry); return; } await initVoice(false); if(wantRec) clearInterval(retry); }, 3000);
+  }
+})();
+</script>
+</body>
+</html>
